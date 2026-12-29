@@ -1,2 +1,1 @@
-/* معرّف خادم Apps Script المنشور. ليس سرًا */
-window.ROTA_SERVER = "";
+window.ROTA_SERVER = "AKfycbyeWR5yHH7rdwvsBIFXLnNJuYSiM6r1jsfYpu9NTVhgrCz7ZuFRFMIFRG6Wd0qFNEEG";

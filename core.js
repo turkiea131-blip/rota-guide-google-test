@@ -151,6 +151,18 @@ export function dutyLevel(title) {
   const t = String(title || '').toLowerCase();
   return /consultant/.test(t) ? 4 : /3rd/.test(t) ? 3 : /2nd/.test(t) ? 2 : /1st/.test(t) ? 1 : 0;
 }
+/* ---------- تعارض المناوبات: القاعدة نفسها للفحص في الخادم ولقائمة الاختيار ---------- */
+/** خطان لهما التحويلة أو جوال المناوبة نفسه: مناوبة واحدة كُتبت تحت تخصصين */
+export const samePost = (a, b) => !!((a.ext && a.ext === b.ext) || (a.line_mobile && a.line_mobile === b.line_mobile));
+/** تغطية مشتركة مقبولة: المناوبة نفسها، أو استشاري واحد لأكثر من تخصص */
+export const sharedDuty = (a, b) => samePost(a, b) || (dutyLevel(a.title) === 4 && dutyLevel(b.title) === 4);
+export function spanOf(c, date, base) { const g = effectiveRange(c, date); if (!g) return null; const o = dayDiff(base, date) * DAY; return { s: o + g.start, e: o + g.end, raw: o + shiftRange(c, date).end }; }
+/** ما الذي يمنع هذا الطبيب من هذه الخلية؟ duty: مناوباته [{c, date}]، ومنها ما هو في جداول أخرى */
+export function dutyClash(c, date, duty, leaves = []) {
+  const out = [], me = spanOf(c, date, date), lv = leaves.find(l => date >= l[0] && date <= l[1]); if (lv) out.push({ kind: 'leave', from: lv[0], to: lv[1] });
+  if (me) for (const x of duty) { if (x.c.id === c.id) continue; const y = spanOf(x.c, x.date, date); if (y && y.s < me.e && me.s < y.e) out.push({ kind: sharedDuty(c, x.c) ? 'shared' : 'overlap', c: x.c, date: x.date }); }
+  return out;
+}
 /** أسماء المباني كما سماها المسؤول، ومن لم يُسمَّ يظهر برقمه */
 export const BNAMES = new Map();
 export const buildingText = b => { if (!b) return ''; if (b === 'all') return 'جميع المباني'; const l = b.split(','), named = l.some(x => BNAMES.has(x) && BNAMES.get(x) !== 'مبنى ' + x); return named ? l.map(x => BNAMES.get(x) || 'مبنى ' + x).join(' و') : l.length > 1 ? 'المباني ' + l.join(' و') : 'مبنى ' + b; };

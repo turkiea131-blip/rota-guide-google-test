@@ -1,9 +1,14 @@
-/* يخزن هيكل التطبيق فقط. بيانات الأطباء والمناوبات لا تُحفظ على الجهاز إطلاقًا. */
-const V = 'rota-gtest-perf2-20261230', FILES = ['./', 'config.js', 'net.js', 'app.css', 'app.js', 'core.js', 'icons.js', 'theme.js', 'manifest.webmanifest', 'app-192.png', 'kufi-arabic.woff2', 'kufi-latin.woff2'];
-self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(FILES)).then(() => self.skipWaiting())));
+/* غلاف التطبيق وحده، بلا أي بيانات. يُفتح من الجهاز فورًا، وتُجلب النسخة الجديدة في الخلفية كاملة أو لا تُستخدم:
+   كل ملف يُطابق ببصمته، فلا تختلط ملفات نسختين أثناء النشر. */
+const V = 'rota-gtest-cdce2dbc02', F = {"./":"d431a620f3eeb904d38c","config.js":null,"net.js":"9053ba89e058afbb8f8f","app.css":"9e4826e2337f7d3d4574","app.js":"37aa33b882cc698b25a4","core.js":"ea8e89200c0801d96428","icons.js":"3f3479b8955099392710","theme.js":"676bdc71d71644fc37db","manifest.webmanifest":"d4de6a22071de580360a","app-192.png":"715c406a8ca438ddb8fa","kufi-arabic.woff2":"c47924f643f833f98f43","kufi-latin.woff2":"d8befda4b225fd83b183"}, at = p => new URL(p, registration.scope).href, U = new Set(Object.keys(F).map(at));
+const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
+self.addEventListener('install', e => e.waitUntil((async () => {
+  const c = await caches.open(V);
+  try { await Promise.all(Object.entries(F).map(async ([p, h]) => { const r = await fetch(new Request(at(p), { cache: 'reload' })); if (!r.ok || (h && hex(await crypto.subtle.digest('SHA-256', await r.clone().arrayBuffer())).slice(0, 20) !== h)) throw new Error('نسخة غير مكتملة: ' + p); await c.put(at(p), r); })); } catch (x) { await caches.delete(V); throw x; }
+  await self.skipWaiting();
+})()));
 self.addEventListener('activate', e => e.waitUntil(caches.keys().then(k => Promise.all(k.filter(x => x !== V && x.startsWith('rota-gtest-')).map(x => caches.delete(x)))).then(() => self.clients.claim())));
 self.addEventListener('fetch', e => {
-  const u = new URL(e.request.url); if (e.request.method !== 'GET' || u.origin !== location.origin || u.pathname.startsWith('/api/')) return;
-  e.respondWith(fetch(e.request).then(r => { if (r.ok) { const c = r.clone(); caches.open(V).then(x => x.put(e.request, c)); } return r; }).catch(() => caches.match(e.request, { ignoreSearch: true }).then(r => r || (e.request.mode === 'navigate' ? caches.match('./') : Response.error()))));
+  const q = e.request, u = new URL(q.url); if (q.method !== 'GET' || u.origin !== location.origin) return; const k = q.mode === 'navigate' ? at('./') : u.origin + u.pathname; if (!U.has(k)) return;
+  e.respondWith(caches.open(V).then(c => c.match(k)).then(r => r || fetch(q)));
 });
-

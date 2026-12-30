@@ -4,6 +4,13 @@
   if (top !== self) { document.documentElement.hidden = true; throw new Error('frame'); }
   const real = window.fetch.bind(window), URL_ = 'https://script.google.com/macros/s/' + window.ROTA_SERVER + '/exec', enc = new TextEncoder(); let skew = 0, seen = 0, top_ = 0; /* أحدث رقم حفظ رآه الجهاز: لا تُقبل قراءة أقدم منه */ const base = new Map(); // رقم نسخة آخر عرض لكل صفحة، لكشف تعارض الحفظ
   const shown = p => { let q = p.split('?')[0], n = null; while (q.length > 4) { if (base.has(q)) { n = base.get(q); break; } q = q.replace(/\/[^/]*$/, ''); } return n ?? base.get('/api/bootstrap') ?? 0; };
+  /* ---------- ما عُرض من قبل ----------
+     في ذاكرة الصفحة فقط، ويُمسح مع كل حفظ أو خروج. fresh: قراءات وصلت مع رد الحفظ، تُستهلك مرة. kept: آخر رد لكل صفحة ورقم حفظه */
+  const fresh = new Map(), kept = new Map(), flying = new Map(); let sure = 0, gen = 0; const forget = () => { fresh.clear(); kept.clear(); flying.clear(); sure = 0; gen++; };
+  const day = () => new Date(Date.now() + skew + 108e5).toISOString().slice(0, 10), keep = (u, b, ep) => { if (kept.size > 30) kept.delete(kept.keys().next().value); if (ep >= top_) kept.set(u, { b, ep, t: Date.now(), at: Date.now(), d: day() }); };
+  /* رقم النسخة يتقدم عند تسليم البيانات للشاشة لا عند وصولها: قراءة في الخلفية لا تخفي تعارضًا عن نافذة تعديل مفتوحة. وساعة الخادم في bootstrap تُقدَّم بقدر عمر الرد */
+  const give = (u, b, ep, at) => { base.set(u.split('?')[0], ep); return json(200, u === '/api/bootstrap' && at ? b.replace(/"now":(\d{13})/, (_, n) => '"now":' + (+n + Date.now() - at)) : b); };
+  const old = u => { const k = kept.get(u); if (k && k.d === day() && Date.now() - k.t < 6e5) return k; kept.delete(u); }, plus = (p, k, v) => p + (p.includes('?') ? '&' : '?') + k + '=' + v;
   const b64 = b => btoa(String.fromCharCode(...new Uint8Array(b))).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, ''), hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
   /* ---------- مخزن الجهاز ---------- */
   let dbp; const db = () => dbp ||= new Promise((ok, no) => { const r = indexedDB.open('rota-guide-google-test', 1); r.onupgradeneeded = () => r.result.createObjectStore('k'); r.onsuccess = () => ok(r.result); r.onerror = () => { dbp = null; no(r.error); }; }), mem = {};
@@ -20,17 +27,18 @@
   /** حفظ انقطع رده: قد يكون الخادم نفّذه. إعادة الطلب نفسه تحمل الرقم نفسه، فلا ينفذه الخادم مرتين */
   const unsure = new Map();
   const nap = ms => new Promise(r => setTimeout(r, ms));
-  async function ask(m, p, b) {
-    let o, k, err; const s = shown(p), W = m !== 'GET', id = W && [m, p, b].join('\n'), old = W && unsure.get(id), n = W && (old && Date.now() - old.t < 6e5 ? old.n : nonce()); let again = W && old?.n === n; const signed = W && !!await get('dev');
+  async function ask(m, p, b, x) {
+    const to = x && p.length + x[1].length < 1900 ? plus(p, ...x) : p; let o, k, err; const s = shown(p), W = m !== 'GET', id = W && [m, p, b].join('\n'), old = W && unsure.get(id), n = W && (old && Date.now() - old.t < 6e5 ? old.n : nonce()); let again = W && old?.n === n; const signed = W && !!await get('dev');
     // يعاد الإرسال فقط حين لم يُنفذ شيء: قراءة تعذرت، أو خادم مشغول، أو ساعة جهاز غير مضبوطة. الحفظ الذي انقطع رده يُعاد برقمه نفسه، فينفَّذ مرة واحدة
     for (let i = 0; i < 4; i++) {
-      try { ({ o, k } = await send(m, p, b, W ? (i ? 25000 : 45000) : 30000, s, n)); err = null; } catch (e) { err = e; if (W) { again = true; if (signed) unsure.set(id, { n, t: old?.n === n ? old.t : Date.now() }); } if ((W && !signed) || i > (W ? 0 : 1) || !navigator.onLine) break; await nap(700 * (i + 1)); continue; }
+      try { ({ o, k } = await send(m, to, b, W ? (i ? 25000 : 45000) : 30000, s, n)); err = null; } catch (e) { err = e; if (W) { again = true; if (signed) unsure.set(id, { n, t: old?.n === n ? old.t : Date.now() }); } if ((W && !signed) || i > (W ? 0 : 1) || !navigator.onLine) break; await nap(700 * (i + 1)); continue; }
       if (o.e === 'clock' && i < 2) { skew = o.now - Date.now(); continue; } if (o.e === 'busy') { await nap(800 * (i + 1) + Math.random() * 600); continue; } break;
     }
     if (err) { if (signed && W) throw Object.assign(err, { unsure: true }); throw err; }
     if (W && o.e !== 'busy' && o.e !== 'clock') unsure.delete(id);
     if (o.e === 'replay' && again) o.e = 'arrived'; // وصل الطلب الأول ونُفذ أو رُفض، والرد هو الذي ضاع
-    if (o.st && o.ep > top_) top_ = o.ep;
+    if (o.st && o.ep > top_) top_ = o.ep; if (o.st === 200 && o.ep === top_) sure = Date.now();
+    if (o.st === 401) forget();
     if (o.dev) await put('dev', { id: o.dev.id, key: await crypto.subtle.importKey('raw', enc.encode(o.dev.key), { name: 'HMAC', hash: 'SHA-256' }, false, ['sign']) });
     // رد متأخر برمز قديم لا يمسح رمزًا أحدث
     if ('tok' in o && (o.tok || (await get('tok')) === k)) await put('tok', o.tok || null);
@@ -44,9 +52,31 @@
     const m = opt.method || 'GET'; let b = opt.body;
     if (u.startsWith('/api/import')) { try { if (b.size > 15 * 2 ** 20) return json(413, { error: 'حجم الملف أكبر من المسموح (15 م.ب)' }); b = await (await import('./pdf-reader.js')).read(await b.arrayBuffer()); } catch (e) { if (/fetch|import|load/i.test(e.message)) throw e; return json(422, { error: e.message }); } }
     if (u === '/api/device-status') { const d = seen + Math.min(6000, EVERY * 6) - Date.now(); if (d > 0) await nap(d); seen = Date.now(); }
-    let o; try { o = await ask(m, u, b); } catch (e) { if (e.unsure) return json(503, { error: 'لم يصل تأكيد الحفظ. تحقق من الشبكة ثم اضغط مرة أخرى دون تغيير البيانات، ولن يُسجَّل مرتين', offline: true }); throw e; }
-    if (o.e) { const [st, t] = MSG[o.e] || [500, 'حدث خطأ في الخادم']; return json(st, { error: t, stale: o.e === 'conflict' || o.e === 'arrived' }); }
-    if (m === 'GET' && o.st === 200) base.set(u.split('?')[0], o.ep); if (o.b64) return new Response(Uint8Array.from(atob(o.b64), c => c.charCodeAt(0)), { headers: { 'Content-Type': o.type, 'X-Name': o.name || '' } });
+    const also = opt.also?.length ? ['_x', encodeURIComponent(opt.also.map(p => '/api' + p).join(','))] : null, G = m === 'GET';
+    if (G) {
+      const f = fresh.get(u); if (f) { fresh.delete(u); if (Date.now() - f.t < 1e4) return give(u, f.b, f.ep, f.t); }
+      // انتقال إلى صفحة عُرضت من قبل: تظهر فورًا، ثم يُسأل الخادم هل تغيرت. لا يُسأل إن أكد الرقم نفسه قبل ثوانٍ
+      const k = old(u); if (k && opt.swr && k.ep === top_) { if (Date.now() - sure > 8000) load(u, null, k).then(r => { if (r.o.st === 200 && r.b !== k.b) dispatchEvent(new CustomEvent('rota-fresh', { detail: u })); }).catch(() => {}); return give(u, k.b, k.ep, k.at); }
+      if (k && k.ep === top_ && Date.now() - sure < 3000) return give(u, k.b, k.ep, k.at);
+      const r = await load(u, also, k); return r.b != null ? give(u, r.b, r.ep, r.at) : reply(r.o, m, u);
+    }
+    forget(); let o; try { o = await ask(m, u, b, also); } catch (e) { if (e.unsure) return json(503, { error: 'لم يصل تأكيد الحفظ. تحقق من الشبكة ثم اضغط مرة أخرى دون تغيير البيانات، ولن يُسجَّل مرتين', offline: true }); throw e; } finally { forget(); }
+    take(o); return reply(o, m, u);
+  };
+  const take = o => { for (const [p, b] of o.x || []) { fresh.set(p, { b, ep: o.ep, t: Date.now() }); keep(p, b, o.ep); } };
+  /** قراءة واحدة لكل عنوان في الوقت نفسه. تعيد النص، من الذاكرة إن أكد الخادم أنه لم يتغير */
+  const load = (u, also, k) => {
+    if (flying.has(u)) return flying.get(u); const g = gen, p = (async () => {
+      let o = await ask('GET', u, null, k && !also ? ['_e', k.ep] : also); if (o.same) { k.t = Date.now(); return { o, b: k.b, ep: k.ep, at: k.at }; }
+      if (o.e || o.st !== 200 || o.b64) return { o, b: null }; if (g === gen) { keep(u, o.b, o.ep); take(o); } return { o, b: o.b, ep: o.ep, at: Date.now() };
+    })().finally(() => { if (flying.get(u) === p) flying.delete(u); }); flying.set(u, p);
+    // ما طُلب مع هذه القراءة لا يُطلب مرة أخرى وهي في الطريق
+    for (const q of also ? decodeURIComponent(also[1]).split(',') : []) if (!flying.has(q) && !old(q)) { const w = p.then(() => { const f = fresh.get(q); fresh.delete(q); flying.delete(q); return f ? { o: { st: 200 }, b: f.b, ep: f.ep, at: f.t } : load(q); }, e => { flying.delete(q); throw e; }); w.catch(() => {}); flying.set(q, w); }
+    return p;
+  };
+  const reply = (o, m, u) => {
+    if (o.e) { const [st, t] = MSG[o.e] || (m !== 'GET' && /^drive/.test(o.e) ? [503, 'تعذر الحفظ على الخادم الآن، ولم يُسجَّل أي تغيير. حاول بعد قليل'] : [500, 'حدث خطأ في الخادم']); return json(st, { error: t, stale: o.e === 'conflict' || o.e === 'arrived' }); }
+    if (o.b64) return new Response(Uint8Array.from(atob(o.b64), c => c.charCodeAt(0)), { headers: { 'Content-Type': o.type, 'X-Name': o.name || '' } });
     return json(o.st, o.b);
   };
   /* ---------- التحديث بين الأجهزة: سؤال خفيف بدل البث المباشر ---------- */

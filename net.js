@@ -18,7 +18,7 @@
   const put = async (k, v) => { mem[k] = v; try { const d = await db(); await new Promise((ok, no) => { const t = d.transaction('k', 'readwrite'); v == null ? t.objectStore('k').delete(k) : t.objectStore('k').put(v, k); t.oncomplete = ok; t.onerror = () => no(t.error); }); } catch { /* تصفح خاص: يبقى في الذاكرة حتى الإغلاق */ } };
   /* ---------- إرسال موقّع ---------- */
   async function send(m, p, b, wait, s, n) {
-    const dev = await get('dev'), k = await get('tok'), r = { v: 1, m, p, b: b ?? null, ua: navigator.userAgent, t: Date.now() + skew };
+    const [dev, k] = await Promise.all([get('dev'), get('tok')]), r = { v: 1, m, p, b: b ?? null, ua: navigator.userAgent, t: Date.now() + skew };
     if (dev) { r.d = dev.id; r.n = n || nonce(); r.k = k || null; r.s = m === 'GET' ? (p === '/api/ping' ? 0 : top_) : s; r.g = b64(await crypto.subtle.sign('HMAC', dev.key, enc.encode([1, r.t, r.n, m, p, r.k || '', r.s || 0, hex(await crypto.subtle.digest('SHA-256', enc.encode(r.b || '')))].join('\n')))); }
     const a = await real(URL_, { method: 'POST', body: JSON.stringify(r), headers: { 'Content-Type': 'text/plain;charset=utf-8' }, credentials: 'omit', cache: 'no-store', redirect: 'follow', referrerPolicy: 'no-referrer', signal: AbortSignal.timeout(wait) });
     return { o: JSON.parse(await a.text()), k };
@@ -28,7 +28,7 @@
   const unsure = new Map();
   const nap = ms => new Promise(r => setTimeout(r, ms));
   async function ask(m, p, b, x) {
-    const to = x && p.length + x[1].length < 1900 ? plus(p, ...x) : p; let o, k, err; const s = shown(p), W = m !== 'GET', id = W && [m, p, b].join('\n'), old = W && unsure.get(id), n = W && (old && Date.now() - old.t < 6e5 ? old.n : nonce()); let again = W && old?.n === n; const signed = W && !!await get('dev');
+    const to = x && p.length + String(x[1]).length < 1900 ? plus(p, ...x) : p; let o, k, err; const s = shown(p), W = m !== 'GET', id = W && [m, p, b].join('\n'), old = W && unsure.get(id), n = W && (old && Date.now() - old.t < 6e5 ? old.n : nonce()); let again = W && old?.n === n; const signed = W && !!await get('dev');
     // يعاد الإرسال فقط حين لم يُنفذ شيء: قراءة تعذرت، أو خادم مشغول، أو ساعة جهاز غير مضبوطة. الحفظ الذي انقطع رده يُعاد برقمه نفسه، فينفَّذ مرة واحدة
     for (let i = 0; i < 4; i++) {
       try { ({ o, k } = await send(m, to, b, W ? (i ? 25000 : 45000) : 30000, s, n)); err = null; } catch (e) { err = e; if (W) { again = true; if (signed) unsure.set(id, { n, t: old?.n === n ? old.t : Date.now() }); } if ((W && !signed) || i > (W ? 0 : 1) || !navigator.onLine) break; await nap(700 * (i + 1)); continue; }
@@ -54,11 +54,11 @@
     if (u === '/api/device-status') { const d = seen + Math.min(6000, EVERY * 6) - Date.now(); if (d > 0) await nap(d); seen = Date.now(); }
     const also = opt.also?.length ? ['_x', encodeURIComponent(opt.also.map(p => '/api' + p).join(','))] : null, G = m === 'GET';
     if (G) {
-      const f = fresh.get(u); if (f) { fresh.delete(u); if (Date.now() - f.t < 1e4) return give(u, f.b, f.ep, f.t); }
+      const f = fresh.get(u); if (f) { fresh.delete(u); if (f.ep === top_ && Date.now() - f.t < 1e4) return give(u, f.b, f.ep, f.t); }
       // انتقال إلى صفحة عُرضت من قبل: تظهر فورًا، ثم يُسأل الخادم هل تغيرت. لا يُسأل إن أكد الرقم نفسه قبل ثوانٍ
       const k = old(u); if (k && opt.swr && k.ep === top_) { if (Date.now() - sure > 8000) load(u, null, k).then(r => { if (r.o.st === 200 && r.b !== k.b) dispatchEvent(new CustomEvent('rota-fresh', { detail: u })); }).catch(() => {}); return give(u, k.b, k.ep, k.at); }
       if (k && k.ep === top_ && Date.now() - sure < 3000) return give(u, k.b, k.ep, k.at);
-      const r = await load(u, also, k); return r.b != null ? give(u, r.b, r.ep, r.at) : reply(r.o, m, u);
+      let r = await load(u, also, k); if (r.batchMiss) r = await load(u, also, old(u)); return r.b != null ? give(u, r.b, r.ep, r.at) : reply(r.o, m, u);
     }
     forget(); let o; try { o = await ask(m, u, b, also); } catch (e) { if (e.unsure) return json(503, { error: 'لم يصل تأكيد الحفظ. تحقق من الشبكة ثم اضغط مرة أخرى دون تغيير البيانات، ولن يُسجَّل مرتين', offline: true }); throw e; } finally { forget(); }
     take(o); return reply(o, m, u);
@@ -71,7 +71,7 @@
       if (o.e || o.st !== 200 || o.b64) return { o, b: null }; if (g === gen) { keep(u, o.b, o.ep); take(o); } return { o, b: o.b, ep: o.ep, at: Date.now() };
     })().finally(() => { if (flying.get(u) === p) flying.delete(u); }); flying.set(u, p);
     // ما طُلب مع هذه القراءة لا يُطلب مرة أخرى وهي في الطريق
-    for (const q of also ? decodeURIComponent(also[1]).split(',') : []) if (!flying.has(q) && !old(q)) { const w = p.then(() => { const f = fresh.get(q); fresh.delete(q); flying.delete(q); return f ? { o: { st: 200 }, b: f.b, ep: f.ep, at: f.t } : load(q); }, e => { flying.delete(q); throw e; }); w.catch(() => {}); flying.set(q, w); }
+    for (const q of also ? decodeURIComponent(also[1]).split(',') : []) if (!flying.has(q) && !old(q)) { const w = p.then(() => { const f = fresh.get(q); if (flying.get(q) === w) flying.delete(q); return f && f.ep === top_ && g === gen ? { o: { st: 200 }, b: f.b, ep: f.ep, at: f.t } : { o: { st: 503 }, b: null, batchMiss: true }; }, e => { if (flying.get(q) === w) flying.delete(q); throw e; }); w.catch(() => {}); flying.set(q, w); }
     return p;
   };
   const reply = (o, m, u) => {
@@ -92,3 +92,4 @@
     close() { this.readyState = 2; clearTimeout(this.t); document.removeEventListener('visibilitychange', this.vis); removeEventListener('pointerdown', this.act); }
   };
 })();
+

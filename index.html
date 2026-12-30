@@ -17,6 +17,9 @@
 <link rel="manifest" href="manifest.webmanifest">
 <link rel="apple-touch-icon" href="app-180.png">
 <link rel="icon" type="image/png" href="app-192.png">
+<link rel="modulepreload" href="app.js">
+<link rel="modulepreload" href="core.js">
+<link rel="modulepreload" href="icons.js">
 <script src="config.js"></script>
 <script src="net.js"></script>
 <script src="theme.js"></script>
@@ -24,10 +27,11 @@
 </head>
 <body>
 <div id="strip" hidden></div>
-<div id="app"></div>
+<div id="app"><div class="wrap" role="status" style="padding-top:20vh;text-align:center"><div class="spin" aria-hidden="true"></div><p class="mut">جارٍ تحميل التطبيق…</p></div></div>
 <dialog id="dlg" aria-labelledby="dlgt"></dialog>
 <div id="toast" role="status" aria-live="polite"></div>
 <noscript>يحتاج التطبيق تفعيل JavaScript.</noscript>
 <script type="module" src="app.js"></script>
 </body>
 </html>
+

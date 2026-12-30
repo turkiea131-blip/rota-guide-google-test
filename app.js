@@ -8,7 +8,7 @@ const val = v => v == null || v === false || v === true ? '' : Array.isArray(v) 
 /** قالب HTML يهرّب كل قيمة تلقائيًا */
 const h = (t, ...v) => new Html(t.reduce((a, x, i) => a + x + (i < v.length ? val(v[i]) : ''), ''));
 const ic = n => new Html(`<svg class="i" viewBox="0 0 256 256" aria-hidden="true"><path d="${ICONS[n]}"/></svg>`);
-const fmtDate = (d, o) => new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { timeZone: 'UTC', ...o }).format(C.toDate(d));
+const dateFormats = new Map(); const fmtDate = (d, o) => { const key = JSON.stringify(o); if (!dateFormats.has(key)) dateFormats.set(key, new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { timeZone: 'UTC', ...o })); return dateFormats.get(key).format(C.toDate(d)); };
 const long = d => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }), short = d => fmtDate(d, { weekday: 'long', day: 'numeric', month: 'long' }), dow = d => fmtDate(d, { weekday: 'long' }), dm = d => fmtDate(d, { day: 'numeric', month: 'long' }), my = d => fmtDate(d, { month: 'long', year: 'numeric' });
 const hijri = d => new Intl.DateTimeFormat('ar-SA-u-ca-islamic-umalqura-nu-latn', { timeZone: 'UTC', day: 'numeric', month: 'long', year: 'numeric' }).format(C.toDate(d));
 const stamp = t => t ? new Intl.DateTimeFormat('ar-SA-u-ca-gregory-nu-latn', { timeZone: 'Asia/Riyadh', dateStyle: 'medium', timeStyle: 'short' }).format(new Date(t)) : '';
@@ -714,12 +714,12 @@ function waitView(code) {
 /** ما ستطلبه أول صفحة بعد الفتح، يُطلب مع أول رد */
 function ahead() {
   const [pg, sub, id] = route(), n = now(), r = (a, b) => `/schedule?from=${a}&to=${b}`; if (pg === 'admin') return sub === 'rota' ? ['/rotas/' + +id] : sub ? [] : ['/rotas', '/conflicts'];
-  if (pg === 'shifts') return []; const [cd] = C.clinicalDay(n); return pg === 'doctors' ? [r(C.addDays(n.date, -1), C.addDays(n.date, 21))] : [r(C.addDays(cd, -1), C.addDays(cd, 1))];
+  if (!['home', 'doctors', 'departments'].includes(pg)) return []; const [cd] = C.clinicalDay(n); return pg === 'doctors' ? [r(C.addDays(n.date, -1), C.addDays(n.date, 21))] : [r(C.addDays(cd, -1), C.addDays(cd, 1))];
 }
 addEventListener('rota-fresh', e => { const p = e.detail.slice(4); if (!S.boot || !gets.includes(p) || busy()) return; if (dlg.open || /INPUT|SELECT/.test(document.activeElement?.tagName || '')) { pend = true; return; } S.sched.clear(); render(true); });
 async function start() {
   clearTimeout(wt);
-  const app = $('#app');
+  const app = $('#app'); app.className = ''; app.innerHTML = '<div class="wrap" role="status" style="padding-top:20vh;text-align:center"><div class="spin" aria-hidden="true"></div><p class="mut">جارٍ تحميل التطبيق…</p></div>';
   try { await loadBoot(ahead()); } catch (e) {
     if (e.status !== 401) { app.className = ''; app.innerHTML = val(h`<div class="wrap" style="padding-top:20vh"><div class="card">${empty('warn', e.message, '', h`<p style="margin-top:14px"><button class="btn" >إعادة المحاولة</button></p>`)}</div></div>`); $('.btn', app)?.addEventListener('click', () => location.reload()); return; }
     const o = await api('/hello'); closeDlg(); if (o.wait) return waitView(o.wait.code); app.className = ''; $('#strip').hidden = true;
@@ -729,8 +729,9 @@ async function start() {
 }
 /** بعد ظهور أول صفحة: قراءة واحدة تجهّز الشهر ودليل الأطباء والإدارة في ذاكرة الصفحة، فيصبح أول انتقال إليها فوريًا */
 function warm() {
-  if (SNAP || !S.boot || document.hidden || busy()) return; const n = now(), r = (a, b) => `/schedule?from=${a}&to=${b}`, [first, ...more] = [r(...C.monthRange(n.date)), r(C.addDays(n.date, -1), C.addDays(n.date, 21)), ...(editor() ? ['/rotas'] : []), ...(me().role === 'admin' ? ['/conflicts'] : [])];
+  if (SNAP || !S.boot || document.hidden || busy()) return; const n = now(), r = (a, b) => `/schedule?from=${a}&to=${b}`, [first, ...more] = [...(editor() ? ['/rotas'] : []), ...(me().role === 'admin' ? ['/conflicts'] : []), r(...C.monthRange(n.date)), r(C.addDays(n.date, -1), C.addDays(n.date, 21))];
   api(first, 'GET', null, null, more).catch(() => {});
 }
 if (!SNAP && 'serviceWorker' in navigator && isSecureContext) navigator.serviceWorker.register('sw.js').catch(() => {});
 start();
+

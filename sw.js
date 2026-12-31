@@ -1,6 +1,6 @@
 /* غلاف التطبيق وحده، بلا أي بيانات. يُفتح من الجهاز فورًا، وتُجلب النسخة الجديدة في الخلفية كاملة أو لا تُستخدم:
    كل ملف يُطابق ببصمته، فلا تختلط ملفات نسختين أثناء النشر. */
-const V = 'rota-gtest-cdce2dbc02', F = {"./":"d431a620f3eeb904d38c","config.js":null,"net.js":"9053ba89e058afbb8f8f","app.css":"9e4826e2337f7d3d4574","app.js":"37aa33b882cc698b25a4","core.js":"ea8e89200c0801d96428","icons.js":"3f3479b8955099392710","theme.js":"676bdc71d71644fc37db","manifest.webmanifest":"d4de6a22071de580360a","app-192.png":"715c406a8ca438ddb8fa","kufi-arabic.woff2":"c47924f643f833f98f43","kufi-latin.woff2":"d8befda4b225fd83b183"}, at = p => new URL(p, registration.scope).href, U = new Set(Object.keys(F).map(at));
+const V = 'rota-gtest-da1bed7b47e8', F = {"./":"d431a620f3eeb904d38c","config.js":null,"net.js":"75bcdcfa3de4c677bb82","app.css":"9e4826e2337f7d3d4574","app.js":"6539896ca2e8d93727b1","core.js":"ea8e89200c0801d96428","icons.js":"3f3479b8955099392710","theme.js":"676bdc71d71644fc37db","manifest.webmanifest":"d4de6a22071de580360a","app-192.png":"715c406a8ca438ddb8fa","kufi-arabic.woff2":"c47924f643f833f98f43","kufi-latin.woff2":"d8befda4b225fd83b183"}, at = p => new URL(p, registration.scope).href, U = new Set(Object.keys(F).map(at));
 const hex = b => [...new Uint8Array(b)].map(x => x.toString(16).padStart(2, '0')).join('');
 self.addEventListener('install', e => e.waitUntil((async () => {
   const c = await caches.open(V);
